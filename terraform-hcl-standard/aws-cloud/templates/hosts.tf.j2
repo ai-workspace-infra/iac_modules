@@ -237,3 +237,53 @@ output "hosts_summary" {
 {% endfor %}
   }
 }
+
+{# Independent, read-only inventory role. The source IAM user may assume only
+   this role and does not receive direct bucket permissions. #}
+{% for role in s3_inventory_roles | default([]) %}
+{% set rid = role.name | tf_id %}
+resource "aws_iam_role" "s3_inventory_{{ rid }}" {
+  name = {{ role.name | tojson }}
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = "sts:AssumeRole"
+      Principal = { AWS = {{ ("arn:aws:iam::" ~ role.account_id ~ ":user/" ~ role.principal_user) | tojson }} }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "s3_inventory_{{ rid }}" {
+  name = {{ (role.name ~ "-readonly") | tojson }}
+  role = aws_iam_role.s3_inventory_{{ rid }}.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = ["s3:ListBucket", "s3:GetBucketLocation", "s3:GetBucketVersioning", "s3:GetLifecycleConfiguration"]
+        Resource = {{ ("arn:aws:s3:::" ~ role.bucket) | tojson }}
+      },
+      {
+        Effect = "Allow"
+        Action = ["cloudwatch:ListMetrics", "cloudwatch:GetMetricData", "cloudwatch:GetMetricStatistics"]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_user_policy" "s3_inventory_assume_{{ rid }}" {
+  name = {{ (role.name ~ "-assume") | tojson }}
+  user = {{ role.principal_user | tojson }}
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = "sts:AssumeRole"
+      Resource = aws_iam_role.s3_inventory_{{ rid }}.arn
+    }]
+  })
+}
+{% endfor %}
