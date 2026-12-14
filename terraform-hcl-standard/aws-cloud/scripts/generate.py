@@ -131,6 +131,22 @@ def cmd_render(args):
     glob = data.get("global", {}) or {}
     ssh_keys = data.get("ssh_keys", []) or []
     hosts = data.get("hosts", []) or []
+    inventory_roles = data.get("s3_inventory_roles", []) or []
+    if not isinstance(inventory_roles, list):
+        raise SystemExit("s3_inventory_roles must be a list")
+    role_ids = set()
+    for role in inventory_roles:
+        if (not isinstance(role, dict)
+                or not re.fullmatch(r"[0-9]{12}", str(role.get("account_id", "")))
+                or not re.fullmatch(r"[A-Za-z0-9+=,.@_-]{1,64}", str(role.get("name", "")))
+                or not re.fullmatch(r"[A-Za-z0-9+=,.@_-]{1,64}", str(role.get("principal_user", "")))
+                or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", str(role.get("bucket", "")))
+                or str(role.get("account_id", "")) != str(glob.get("account_id", ""))):
+            raise SystemExit("invalid S3 inventory role declaration")
+        rid = _tf_id(role["name"])
+        if rid in role_ids:
+            raise SystemExit("duplicate S3 inventory role resource identity")
+        role_ids.add(rid)
 
     invalid_aliases = sorted(
         {
@@ -152,6 +168,7 @@ def cmd_render(args):
         .render(
             ssh_keys=ssh_keys,
             hosts=hosts,
+            s3_inventory_roles=inventory_roles,
             max_host_name_len=max((len(str(host["name"])) for host in hosts), default=0),
             management_cidrs=glob.get("management_cidrs", []),
             public_cidrs=glob.get("public_cidrs", []),

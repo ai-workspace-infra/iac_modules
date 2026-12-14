@@ -216,6 +216,10 @@ def verify_checks(target, checks):
                     break
                 require(offset <= 10000, "UCloud key pair lookup exceeded bounded pagination")
             require(found, "UCloud key pair not verified")
+        elif kind == "aws-account" and target["provider"] == "aws-cloud":
+            identity = command_json(["aws", "sts", "get-caller-identity", "--output", "json"])
+            require(identity["Account"] == check["id"] == target["auth"]["expected_identity"], "AWS account prerequisite mismatch")
+            require(not identity["Arn"].endswith(":root"), "AWS root credentials are forbidden")
         elif kind == "aws-vpc" and target["provider"] == "aws-cloud":
             data = command_json(["aws", "ec2", "describe-vpcs", "--vpc-ids", check["id"], "--region", target["auth"]["region"], "--output", "json"])
             require(any(x["VpcId"] == check["id"] for x in data["Vpcs"]), "AWS VPC prerequisite missing")
